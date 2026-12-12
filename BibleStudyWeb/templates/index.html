@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bible Study</title>
+
+  <style>
+    /* ---- Settings: starting text size ---- */
+    :root { --font-size: 20px; }
+
+    /* Make the HTML "hidden" attribute always win */
+    [hidden] { display: none !important; }
+
+    body {
+      font-family: "Segoe UI", sans-serif;
+      margin: 0;
+      background: #f4f4f4;
+      color: #222;
+    }
+
+    /* ---- Top bar ---- */
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      padding: 12px 16px;
+      background: #fff;
+      border-bottom: 1px solid #ddd;
+    }
+    input { font-size: 16px; padding: 6px 10px; width: 260px; }
+    button { font-size: 15px; padding: 6px 14px; cursor: pointer; }
+    .spacer { flex: 1; }
+
+    /* ---- History panel ---- */
+    #history {
+      background: #fff;
+      border-bottom: 1px solid #ddd;
+      padding: 12px 16px;
+      max-height: 260px;
+      overflow-y: auto;
+    }
+    .history-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .history-date {
+      margin: 12px 0 4px;
+      font-size: 13px;
+      color: #666;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .history-item { display: flex; align-items: center; gap: 4px; }
+    .history-item .ref {
+      border: none;
+      background: none;
+      font-size: 16px;
+      color: #0a58ca;
+      text-align: left;
+      padding: 4px 6px;
+    }
+    .history-item .ref:hover { text-decoration: underline; }
+    .history-item .del {
+      border: none;
+      background: none;
+      color: #999;
+      padding: 2px 8px;
+    }
+    .history-item .del:hover { color: #b00020; }
+    .empty { color: #888; font-size: 14px; }
+
+    /* ---- Reference title, e.g. "John 3:16-18" ---- */
+    #reference {
+      padding: 12px 16px 0;
+      font-size: 22px;
+      font-weight: 600;
+    }
+
+    /* ---- Two equal columns ---- */
+    main {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      padding: 16px;
+    }
+    .pane {
+      background: #fff;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      padding: 16px;
+      min-height: 55vh;
+    }
+    .pane h2 {
+      margin: 0 0 12px;
+      font-size: 14px;
+      color: #666;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .text { font-size: var(--font-size); line-height: 1.6; }
+    .note { font-size: 12px; color: #777; margin-top: 16px; }
+    .error { color: #b00020; }
+
+    /* ---- One verse ---- */
+    .verse {
+      padding: 4px 8px;
+      margin: 0 -8px 6px;
+      border-radius: 6px;
+      white-space: pre-wrap;
+      transition: background 0.15s, font-size 0.15s;
+    }
+    .verse .num {
+      font-size: 0.65em;
+      font-weight: 700;
+      color: #888;
+      margin-right: 6px;
+      vertical-align: super;
+    }
+
+    /* Hover effect: highlight AND enlarge the verse in both panes.
+       To highlight only (no size change), delete the font-size line. */
+    .verse.active {
+      background: #fff4c2;
+      font-size: calc(var(--font-size) * 1.3);
+    }
+
+    /* Narrow screens (phones): stack the panes */
+    @media (max-width: 700px) {
+      main { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+
+<body>
+  <!-- ======== Top bar ======== -->
+  <header>
+    <label for="ref">Verse:</label>
+    <input id="ref" type="text" placeholder="e.g. John 3:16 or Genesis 1:1-3" autofocus>
+    <button id="show">Show</button>
+    <button id="clear">Clear</button>
+    <button id="toggle-history">History</button>
+    <span class="spacer"></span>
+    <button id="smaller" title="Smaller text">A-</button>
+    <button id="bigger" title="Bigger text">A+</button>
+  </header>
+
+  <!-- ======== History panel (hidden until you click History) ======== -->
+  <section id="history" hidden>
+    <div class="history-head">
+      <strong>History</strong>
+      <button id="clear-history">Clear all</button>
+    </div>
+    <div id="history-list"></div>
+  </section>
+
+  <div id="reference"></div>
+
+  <!-- ======== The two panes ======== -->
+  <main>
+    <section class="pane">
+      <h2>{{ english_label }}</h2>
+      <div class="text" id="en-text"></div>
+      <div class="note" id="en-note"></div>
+    </section>
+
+    <section class="pane">
+      <h2>{{ tagalog_label }}</h2>
+      <div class="text" id="tl-text"></div>
+      <div class="note" id="tl-note"></div>
+    </section>
+  </main>
+
+  <script>
+    // =================================================================
+    // SECTION 1: PAGE ELEMENTS
+    // =================================================================
+    const input = document.getElementById("ref");
+    const reference = document.getElementById("reference");
+    const main = document.querySelector("main");
+    const historyPanel = document.getElementById("history");
+    const historyList = document.getElementById("history-list");
+
+    const panes = {
+      english: { box: document.getElementById("en-text"), note: document.getElementById("en-note") },
+      tagalog: { box: document.getElementById("tl-text"), note: document.getElementById("tl-note") },
+    };
+
+    // =================================================================
+    // SECTION 2: SHOWING TEXT IN THE PANES
+    // textContent / createTextNode keep the text safe from HTML injection.
+    // =================================================================
+    function setMessage(pane, message, isError) {
+      pane.box.textContent = message;
+      pane.box.classList.toggle("error", Boolean(isError));
+      pane.note.textContent = "";
+    }
+
+    // Draw one translation, one <div class="verse"> per verse
+    function renderPane(pane, result) {
+      if (result.error) {
+        setMessage(pane, result.error, true);
+        return;
+      }
+
+      pane.box.classList.remove("error");
+      pane.box.textContent = "";
+
+      for (const verse of result.verses) {
+        const div = document.createElement("div");
+        div.className = "verse";
+        div.dataset.key = verse.key;          // used to match the other pane
+
+        if (verse.number) {
+          const num = document.createElement("span");
+          num.className = "num";
+          num.textContent = verse.number;
+          div.appendChild(num);
+        }
+        div.appendChild(document.createTextNode(verse.text));
+        pane.box.appendChild(div);
+      }
+      pane.note.textContent = result.copyright || "";
+    }
+
+    // =================================================================
+    // SECTION 3: HOVER EFFECT
+    // Highlight the verse under the mouse in BOTH panes (same number).
+    // =================================================================
+    function setActive(key) {
+      document.querySelectorAll(".verse").forEach((el) => {
+        el.classList.toggle("active", key !== "" && el.dataset.key === key);
+      });
+    }
+
+    main.addEventListener("mouseover", (event) => {
+      const verse = event.target.closest(".verse");
+      setActive(verse ? verse.dataset.key : "");
+    });
+    main.addEventListener("mouseleave", () => setActive(""));
+
+    // =================================================================
+    // SECTION 4: LOOK UP A PASSAGE
+    // =================================================================
+    async function showVerses() {
+      const ref = input.value.trim();
+      if (!ref) return;
+
+      reference.textContent = "";
+      setMessage(panes.english, "Loading...");
+      setMessage(panes.tagalog, "Loading...");
+
+      try {
+        const response = await fetch("/api/passage?ref=" + encodeURIComponent(ref));
+        const data = await response.json();
+
+        // A top-level error means the input itself was invalid
+        if (data.error) {
+          setMessage(panes.english, data.error, true);
+          setMessage(panes.tagalog, data.error, true);
+          return;
+        }
+
+        reference.textContent = data.reference;
+        renderPane(panes.english, data.english);
+        renderPane(panes.tagalog, data.tagalog);
+
+        input.select();       // next typing replaces the old reference
+        loadHistory();        // the server just saved this search
+      } catch (err) {
+        const msg = "Could not reach the local server. Is app.py still running?";
+        setMessage(panes.english, msg, true);
+        setMessage(panes.tagalog, msg, true);
+      }
+    }
+
+    function clearAll() {
+      input.value = "";
+      reference.textContent = "";
+      setMessage(panes.english, "");
+      setMessage(panes.tagalog, "");
+      input.focus();
+    }
+
+    // =================================================================
+    // SECTION 5: HISTORY
+    // =================================================================
+    // "2026-12-17" -> "Thursday, Dec 17, 2026"
+    function formatDate(iso) {
+      const date = new Date(iso + "T00:00:00");
+      return date.toLocaleDateString("en-PH", {
+        weekday: "long", year: "numeric", month: "short", day: "numeric",
+      });
+    }
+
+    function renderHistory(entries) {
+      historyList.textContent = "";
+
+      if (entries.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = "No searches saved yet.";
+        historyList.appendChild(empty);
+        return;
+      }
+
+      let currentDate = "";
+      for (const entry of entries) {
+        // Start a new heading whenever the date changes
+        if (entry.date !== currentDate) {
+          currentDate = entry.date;
+          const heading = document.createElement("div");
+          heading.className = "history-date";
+          heading.textContent = formatDate(entry.date);
+          historyList.appendChild(heading);
+        }
+
+        const row = document.createElement("div");
+        row.className = "history-item";
+
+        const open = document.createElement("button");
+        open.className = "ref";
+        open.textContent = entry.ref;
+        open.addEventListener("click", () => {
+          input.value = entry.ref;
+          showVerses();
+        });
+
+        const del = document.createElement("button");
+        del.className = "del";
+        del.textContent = "×";
+        del.title = "Remove";
+        del.addEventListener("click", () => deleteEntry(entry.ref, entry.date));
+
+        row.appendChild(open);
+        row.appendChild(del);
+        historyList.appendChild(row);
+      }
+    }
+
+    async function loadHistory() {
+      try {
+        const response = await fetch("/api/history");
+        renderHistory(await response.json());
+      } catch (err) {
+        // History is a convenience; ignore failures quietly
+      }
+    }
+
+    async function deleteEntry(ref, date) {
+      const response = await fetch("/api/history/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ref: ref, date: date }),
+      });
+      renderHistory(await response.json());
+    }
+
+    async function clearHistory() {
+      if (!confirm("Delete all saved history?")) return;
+      const response = await fetch("/api/history/clear", { method: "POST" });
+      renderHistory(await response.json());
+    }
+
+    // =================================================================
+    // SECTION 6: TEXT SIZE
+    // =================================================================
+    function changeSize(step) {
+      const root = document.documentElement;
+      const current = parseInt(getComputedStyle(root).getPropertyValue("--font-size"));
+      const next = Math.min(48, Math.max(12, current + step));
+      root.style.setProperty("--font-size", next + "px");
+    }
+
+    // =================================================================
+    // SECTION 7: CONNECT BUTTONS AND KEYS
+    // =================================================================
+    document.getElementById("show").addEventListener("click", showVerses);
+    document.getElementById("clear").addEventListener("click", clearAll);
+    document.getElementById("bigger").addEventListener("click", () => changeSize(2));
+    document.getElementById("smaller").addEventListener("click", () => changeSize(-2));
+    document.getElementById("clear-history").addEventListener("click", clearHistory);
+    document.getElementById("toggle-history").addEventListener("click", () => {
+      historyPanel.hidden = !historyPanel.hidden;
+    });
+
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") showVerses();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") clearAll();
+    });
+
+    loadHistory();   // fill the history panel when the page opens
+  </script>
+</body>
+</html>
